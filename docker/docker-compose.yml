@@ -1,0 +1,100 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # Base de Datos (PostgreSQL 16)
+  # ============================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: praxis-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: praxis
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: praxis
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./docker/volumes/postgres:/var/lib/postgresql/data
+    networks:
+      - praxis-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U praxis"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Cache / Colas (Redis 7)
+  # ============================================
+  redis:
+    image: redis:7-alpine
+    container_name: praxis-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    networks:
+      - praxis-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================
+  # Backend (Laravel 11)
+  # ============================================
+  backend:
+    build:
+      context: ./src/backend
+      dockerfile: ../../docker/backend/Dockerfile
+    container_name: praxis-backend
+    restart: unless-stopped
+    environment:
+      APP_ENV: local
+      APP_DEBUG: true
+      APP_URL: http://localhost:8000
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: praxis
+      DB_USERNAME: praxis
+      DB_PASSWORD: secret
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./src/backend:/var/www/html
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - praxis-network
+
+  # ============================================
+  # Frontend (React 18 + TypeScript)
+  # ============================================
+  frontend:
+    build:
+      context: ./src/frontend
+      dockerfile: ../../docker/frontend/Dockerfile
+    container_name: praxis-frontend
+    restart: unless-stopped
+    environment:
+      VITE_API_URL: http://localhost:8000/api/v1
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./src/frontend:/app
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - praxis-network
+
+networks:
+  praxis-network:
+    driver: bridge
