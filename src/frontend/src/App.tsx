@@ -1,36 +1,24 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/layout/Layout';
 import { Login } from './pages/Login';
+import { Dashboard } from './pages/Dashboard';
+import { Products } from './pages/inventory/Products';
+import { Categories } from './pages/inventory/Categories';
+import { Brands } from './pages/inventory/Brands';
+import { Warehouses } from './pages/inventory/Warehouses';
+import { StockMovements } from './pages/inventory/StockMovements';
+import { Suppliers } from './pages/purchasing/Suppliers';
+import { PurchaseOrders } from './pages/purchasing/PurchaseOrders';
+import { useAuthStore } from './store/auth';
 
-function Dashboard() {
-  return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-slate-900">Panel de Control</h1>
-        <span className="text-sm text-slate-500">Bienvenido, Administrador</span>
-      </div>
-      
-      {/* Placeholder para métricas */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="bg-white rounded-2xl shadow-soft p-6">
-            <div className="h-8 bg-slate-200 rounded-lg animate-pulse-skeleton w-1/2 mb-2"></div>
-            <div className="h-10 bg-slate-100 rounded-lg animate-pulse-skeleton w-3/4"></div>
-          </div>
-        ))}
-      </div>
+function ProtectedRoute() {
+  const token = useAuthStore((state) => state.token);
 
-      {/* Placeholder para tabla */}
-      <div className="bg-white rounded-2xl shadow-soft p-6">
-        <div className="h-6 bg-slate-200 rounded-lg animate-pulse-skeleton w-1/4 mb-4"></div>
-        <div className="space-y-3">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="h-12 bg-slate-100 rounded-lg animate-pulse-skeleton"></div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  if (!token) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <Outlet />;
 }
 
 export default function App() {
@@ -38,16 +26,21 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
-        <Route element={<Layout />}>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/inventory" element={<div className="text-slate-600">Inventario</div>} />
-          <Route path="/sales" element={<div className="text-slate-600">Ventas</div>} />
-          <Route path="/suppliers" element={<div className="text-slate-600">Proveedores</div>} />
-          <Route path="/customers" element={<div className="text-slate-600">Clientes</div>} />
-          <Route path="/reports" element={<div className="text-slate-600">Reportes</div>} />
-          <Route path="/settings" element={<div className="text-slate-600">Configuración</div>} />
+
+        <Route element={<ProtectedRoute />}>
+          <Route element={<Layout />}>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/inventory" element={<Products />} />
+            <Route path="/inventory/products" element={<Products />} />
+            <Route path="/inventory/categories" element={<Categories />} />
+            <Route path="/inventory/brands" element={<Brands />} />
+            <Route path="/inventory/warehouses" element={<Warehouses />} />
+            <Route path="/inventory/movements" element={<StockMovements />} />
+            <Route path="/suppliers" element={<Suppliers />} />
+            <Route path="/purchasing/orders" element={<PurchaseOrders />} />
+          </Route>
         </Route>
       </Routes>
     </BrowserRouter>
   );
-}~
+}
