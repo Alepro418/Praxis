@@ -1,32 +1,49 @@
 # ============================================
-# PHP / Laravel
+# PHP / Laravel (src/backend/)
 # ============================================
-/vendor/
-/storage/
-/bootstrap/cache/
+vendor/
+src/backend/bootstrap/cache/*
+!src/backend/bootstrap/cache/.gitignore
+src/backend/storage/*.key
+src/backend/storage/app/*
+!src/backend/storage/app/.gitignore
+!src/backend/storage/app/public/
+src/backend/storage/app/public/*
+!src/backend/storage/app/public/.gitignore
+src/backend/storage/framework/cache/*
+!src/backend/storage/framework/cache/.gitignore
+src/backend/storage/framework/sessions/*
+!src/backend/storage/framework/sessions/.gitignore
+src/backend/storage/framework/views/*
+!src/backend/storage/framework/views/.gitignore
+src/backend/storage/logs/*
+!src/backend/storage/logs/.gitignore
 .env
 .env.*
+!.env.example
 *.log
 *.sqlite
 *.sqlite-journal
 
 # ============================================
-# Node / React / TypeScript
+# Node / React / Vite / TypeScript (src/frontend/)
 # ============================================
-/node_modules/
-/npm-debug.log*
-/yarn-debug.log*
-/yarn-error.log*
-/build/
-/dist/
-/.next/
-/out/
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+dist/
+dist-ssr/
+build/
+.vite/
+*.local
 
 # ============================================
-# IDE / Editor
+# IDE / Editor y Sistema Operativo
 # ============================================
-/.vscode/
-/.idea/
+.vscode/
+.idea/
 *.swp
 *.swo
 *~
@@ -36,23 +53,23 @@ Thumbs.db
 # ============================================
 # Docker
 # ============================================
-/docker/volumes/
-/docker/*/data/
+docker/volumes/
+docker/*/data/
 
 # ============================================
 # Tests / Reports
 # ============================================
-/coverage/
-/test-results/
-/.nyc_output/
+coverage/
+test-results/
+.nyc_output/
 
 # ============================================
-# Misc
+# Misc & Certificados
 # ============================================
-/.phpunit.cache
-/.php-cs-fixer.cache
-/.eslintcache
-/.prettiercache
+.phpunit.cache
+.php-cs-fixer.cache
+.eslintcache
+.prettiercache
 *.zip
 *.tar.gz
 *.sql

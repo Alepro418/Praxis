@@ -1,7 +1,7 @@
-# ⚙️ Requisitos No Funcionales - Praxis ERP/CRM v2.0
+# ⚙️ Requisitos No Funcionales - Praxis ERP/CRM v2.1
 
-**Versión:** 2.0  
-**Fecha:** 2026-07-28  
+**Versión:** 2.1  
+**Fecha:** 2026-12-09  
 **Estado:** Aprobado  
 **Autor:** Equipo de Arquitectura Praxis
 
@@ -9,7 +9,7 @@
 
 ## 1. Introducción
 
-Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM. Estos requisitos definen las características de calidad, rendimiento, seguridad y usabilidad que debe cumplir el sistema.
+Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM. Estos requisitos definen las características de calidad, rendimiento, seguridad, resiliencia offline y cumplimiento normativo que debe cumplir el sistema.
 
 ---
 
@@ -18,11 +18,11 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 | ID | Requisito | Métrica / Objetivo |
 | :--- | :--- | :--- |
 | **RNF-PER-001** | Tiempo de carga de páginas y listados | < 1.5 segundos en condiciones normales. |
-| **RNF-PER-002** | Tiempo de generación de factura electrónica | < 3 segundos (incluyendo la generación de XML y QR). |
-| **RNF-PER-003** | Tiempo de generación de reportes fiscales (Libros de Compras/Ventas) | < 10 segundos para un período mensual con hasta 10,000 registros. |
+| **RNF-PER-002** | Tiempo de generación de factura electrónica | < 3 segundos en modo online (incluyendo invocación a Imprenta Digital / Agente Fiscal y almacenamiento de XML/QR) y < 300 ms en registro local POS Offline. |
+| **RNF-PER-003** | Tiempo de generación de reportes fiscales (Libros de Compras/Ventas y TXT) | < 10 segundos para un período mensual con hasta 10,000 registros. |
 | **RNF-PER-004** | Concurrencia | Soporte para al menos 50 usuarios simultáneos por empresa. |
-| **RNF-PER-005** | Escalabilidad horizontal | El sistema debe poder escalar agregando más instancias de aplicación (backend) y réplicas de base de datos. |
-| **RNF-PER-006** | Caché | Uso de Redis para caché de consultas frecuentes (listados de productos, catálogos). |
+| **RNF-PER-005** | Escalabilidad horizontal | El sistema debe poder escalar agregando más instancias de aplicación (backend) y réplicas de lectura de base de datos. |
+| **RNF-PER-006** | Caché | Uso de Redis para caché de consultas frecuentes (listados de productos, catálogos y tasa BCV vigente). |
 
 ---
 
@@ -30,14 +30,15 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 
 | ID | Requisito | Descripción |
 | :--- | :--- | :--- |
-| **RNF-SEC-001** | Autenticación | Uso de JWT (JSON Web Tokens) con expiración corta (8 horas). |
-| **RNF-SEC-002** | 2FA | Autenticación de dos factores (Google Authenticator) para usuarios con permisos críticos (admin, financiero). |
+| **RNF-SEC-001** | Autenticación | Uso de **Laravel Sanctum** con Access Tokens de expiración corta (15 a 30 minutos) y Refresh Tokens rotativos (o cookies `HttpOnly + Secure + SameSite=Strict` para aplicaciones web SPA). |
+| **RNF-SEC-002** | 2FA | Autenticación de dos factores (Google Authenticator) obligatoria para usuarios con permisos críticos (admin, financiero, fiscal). |
 | **RNF-SEC-003** | Cifrado en tránsito | Todas las comunicaciones deben realizarse mediante HTTPS (TLS 1.2 o superior). |
-| **RNF-SEC-004** | Cifrado en reposo | Los campos sensibles (contraseñas, datos personales) deben almacenarse cifrados (AES-256) en la base de datos. |
-| **RNF-SEC-005** | Prevención de ataques | Protección contra inyección SQL (ORM), XSS (escape automático) y CSRF (tokens). |
-| **RNF-SEC-006** | Rate Limiting | Límite de 60 peticiones por minuto por IP en rutas de autenticación. |
-| **RNF-SEC-007** | Auditoría | Registro de todas las acciones críticas en `audit_trail` (creación, modificación, eliminación, accesos). |
-| **RNF-SEC-008** | Roles y permisos | Implementación de RBAC (Role-Based Access Control) con `spatie/laravel-permission`. |
+| **RNF-SEC-004** | Cifrado en reposo y Blind Indexing | Hashing unidireccional fuerte con **Argon2id/Bcrypt** para contraseñas; cifrado simétrico **AES-256** para secretos recuperables (`two_factor_secret`) y datos personales sensibles; e implementación de **Blind Indexing (`HMAC-SHA256`)** en `email_hash` y `ci_rif_hash` para permitir búsquedas indexadas exactas sin exponer texto plano. |
+| **RNF-SEC-005** | Prevención de ataques | Protección contra inyección SQL (consultas parametrizadas / ORM), XSS (escape automático y CSP) y CSRF (tokens / cookies `SameSite=Strict`). |
+| **RNF-SEC-006** | Rate Limiting | Límite de 60 peticiones por minuto por IP en rutas de autenticación y endpoints públicos de sincronización. |
+| **RNF-SEC-007** | Auditoría | Registro de todas las acciones críticas en `audit_trail` (creación, modificación, fiscalización, eliminación lógica, accesos). |
+| **RNF-SEC-008** | Roles y permisos | Implementación de RBAC (Role-Based Access Control) aislado por `company_id` con `spatie/laravel-permission` y Row-Level Security (RLS) en PostgreSQL 16+. |
+| **RNF-SEC-009** | Inmutabilidad de Auditoría (*Append-Only*) | La tabla `audit_trail` debe ser estrictamente inmutable a nivel de motor de base de datos mediante revocación de privilegios `UPDATE` y `DELETE` (`REVOKE UPDATE, DELETE ON audit_trail`) al rol de la aplicación, admitiendo únicamente operaciones `INSERT` y `SELECT`. |
 
 ---
 
@@ -45,23 +46,24 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 
 | ID | Requisito | Descripción |
 | :--- | :--- | :--- |
-| **RNF-UX-001** | Diseño | Interfaz moderna, minimalista y responsive (adaptable a dispositivos móviles, tablets y escritorio). |
+| **RNF-UX-001** | Diseño | Interfaz moderna, minimalista y responsive (adaptable a dispositivos móviles, tablets, terminales POS y escritorio). |
 | **RNF-UX-002** | Tiempo de carga | Carga inicial de la SPA < 3 segundos. |
-| **RNF-UX-003** | Feedback | Feedback visual inmediato al usuario ante acciones (spinners, toasts, confirmaciones). |
+| **RNF-UX-003** | Feedback | Feedback visual inmediato al usuario ante acciones (spinners, toasts, indicadores de estado de sincronización online/offline). |
 | **RNF-UX-004** | Accesibilidad | Cumplimiento de estándares WCAG 2.1 AA (contraste, navegación por teclado, etiquetas ARIA). |
 | **RNF-UX-005** | Navegación | Menú lateral colapsable con iconos y texto, navegación intuitiva. |
-| **RNF-UX-006** | Internacionalización | Soporte para idioma español (castellano). |
+| **RNF-UX-006** | Internacionalización | Soporte para idioma español (castellano) y formato numérico/monetario venezolano (`VES` y divisas de referencia). |
 
 ---
 
-## 5. Fiabilidad y Disponibilidad
+## 5. Fiabilidad, Disponibilidad y Resiliencia Offline
 
 | ID | Requisito | Métrica / Descripción |
 | :--- | :--- | :--- |
-| **RNF-REL-001** | Disponibilidad | El sistema debe tener una disponibilidad del 99.5% (tiempo de inactividad máximo de 3.6 horas al mes). |
-| **RNF-REL-002** | Tolerancia a fallos | El sistema debe ser capaz de recuperarse automáticamente de fallos en servicios externos (ej. API de correo). |
-| **RNF-REL-003** | Backups | Copias de seguridad diarias de la base de datos con retención de 7 días (rotación semanal). |
-| **RNF-REL-004** | Logs | Registro de errores y excepciones en archivos de log rotativos (máximo 30 días). |
+| **RNF-REL-001** | Disponibilidad | El sistema cloud debe tener una disponibilidad del 99.5% (tiempo de inactividad máximo de 3.6 horas al mes). |
+| **RNF-REL-002** | Tolerancia a fallos | El sistema debe ser capaz de recuperarse automáticamente de fallos en servicios externos (Imprenta Digital, API BCV, correo) mediante colas con reintentos exponenciales. |
+| **RNF-REL-003** | Backups y Retención Fría | Copias de seguridad diarias automatizadas de la base de datos con verificación de integridad, combinadas con almacenamiento frío inmutable (*WORM / Object Lock*) durante **10 años** para documentos fiscales, XML/PDF firmados y registros de auditoría. |
+| **RNF-REL-004** | Logs | Registro de errores y excepciones técnicas en archivos de log rotativos (máximo 30 días). |
+| **RNF-REL-005** | Resiliencia Offline (PWA) | El módulo POS debe implementarse como Progressive Web App (PWA) con Service Workers y almacenamiento local en **IndexedDB (`Dexie.js`)**, garantizando operación continua de ventas ante cortes de internet o energía y sincronización idempotente basada en `client_uuid` sin duplicidad de registros al restablecerse la conectividad. |
 
 ---
 
@@ -69,11 +71,11 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 
 | ID | Requisito | Descripción |
 | :--- | :--- | :--- |
-| **RNF-MNT-001** | Arquitectura | Uso de arquitectura limpia (Clean Architecture) con separación de capas: Controladores, Servicios (casos de uso), Repositorios, DTOs. |
+| **RNF-MNT-001** | Arquitectura | Uso de arquitectura limpia (Clean Architecture) con separación de capas: Controladores, Servicios (casos de uso), Repositorios, DTOs y Adaptadores Fiscales. |
 | **RNF-MNT-002** | Estándares de código | Cumplimiento de PSR-12 para PHP y ESLint + Prettier para TypeScript/React. |
 | **RNF-MNT-003** | Documentación | Documentación del código con PHPDoc y JSDoc. Documentación de la API con OpenAPI/Swagger. |
-| **RNF-MNT-004** | Pruebas | Cobertura mínima de pruebas del 70% (unitarias e integración). |
-| **RNF-MNT-005** | Migraciones | Uso de migraciones para control de versiones de la base de datos. |
+| **RNF-MNT-004** | Pruebas | Cobertura mínima de pruebas del 70% (unitarias e integración, incluyendo pruebas de idempotencia offline y cálculos fiscales). |
+| **RNF-MNT-005** | Migraciones | Uso de migraciones versionadas para el control evolutivo del esquema en PostgreSQL. |
 
 ---
 
@@ -81,10 +83,10 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 
 | ID | Requisito | Descripción |
 | :--- | :--- | :--- |
-| **RNF-COM-001** | Navegadores | Compatible con las últimas versiones de: Chrome, Firefox, Edge, Safari. |
+| **RNF-COM-001** | Navegadores | Compatible con las últimas versiones de: Chrome, Firefox, Edge, Safari (con soporte completo de IndexedDB y Service Workers). |
 | **RNF-COM-002** | API | API RESTful con formato JSON, documentada con OpenAPI 3.0. |
-| **RNF-COM-003** | Integración SENIAT | El sistema debe poder exportar archivos en los formatos exigidos por el SENIAT (XML, CSV, JSON). |
-| **RNF-COM-004** | Integración BCV | El sistema debe consumir la tasa de cambio oficial del BCV (vía API o scraping) para operaciones en moneda extranjera. |
+| **RNF-COM-003** | Integración SENIAT y Dispositivos Fiscales | El sistema debe integrarse vía API REST con Imprentas Digitales homologadas y vía agente local con Máquinas Fiscales autorizadas, además de exportar archivos oficiales en formatos XML, CSV y TXT. |
+| **RNF-COM-004** | Integración BCV | El sistema debe sincronizar periódicamente la tasa de cambio oficial del BCV (`USD` y `EUR`) para operaciones bimoneda. |
 
 ---
 
@@ -94,9 +96,9 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 | :--- | :--- | :--- |
 | **RNF-DEP-001** | Contenerización | Uso de Docker y Docker Compose para el entorno de desarrollo y producción. |
 | **RNF-DEP-002** | CI/CD | Pipeline de integración y despliegue continuo con GitHub Actions. |
-| **RNF-DEP-003** | Base de Datos | PostgreSQL 16+ (soporte nativo para UUID y JSONB). |
-| **RNF-DEP-004** | Colas y Caché | Redis para caché y colas de trabajos (Laravel Horizon). |
-| **RNF-DEP-005** | Variables de Entorno | Todas las configuraciones sensibles (credenciales, claves API) mediante variables de entorno. |
+| **RNF-DEP-003** | Base de Datos | PostgreSQL 16+ (soporte nativo para UUID, JSONB con índices GIN y Row-Level Security). |
+| **RNF-DEP-004** | Colas y Caché | Redis para caché y colas de trabajos asíncronos (Laravel Horizon) para sincronización y fiscalización en segundo plano. |
+| **RNF-DEP-005** | Variables de Entorno | Todas las configuraciones sensibles (credenciales, claves API, llaves maestras AES-256 y HMAC) gestionadas mediante variables de entorno seguras. |
 
 ---
 
@@ -104,10 +106,10 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 
 | ID | Requisito | Descripción |
 | :--- | :--- | :--- |
-| **RNF-LEG-001** | SENIAT | El sistema debe cumplir con los requisitos de la Providencia SNAT/2024/000121 para facturación electrónica. |
-| **RNF-LEG-002** | Ley de Delitos Informáticos | Implementación de auditoría completa (`audit_trail`) con registro de IP, usuario y acciones. |
-| **RNF-LEG-003** | Protección de Datos | Cumplimiento con la Ley de Protección de Datos Personales (LOPDP) en el manejo de datos de clientes y empleados. |
-| **RNF-LEG-004** | Retención de datos | Los logs de auditoría deben conservarse por un mínimo de 5 años. |
+| **RNF-LEG-001** | SENIAT | El sistema debe cumplir con los requisitos de las **Providencias Administrativas SNAT/2024/000102** (emisión de facturas y documentos fiscales por medios digitales / Imprenta Digital), **SNAT/2011/0071** (normas generales de emisión de facturas y otros documentos) y **SNAT/2025/000054** (designación de agentes de retención de IVA y declaración quincenal TXT). |
+| **RNF-LEG-002** | Ley Especial contra los Delitos Informáticos | Implementación de trazabilidad completa e inmutable (`audit_trail`) con registro de actor, IP, huella temporal y acciones realizadas. |
+| **RNF-LEG-003** | Protección de Datos y Habeas Data | Cumplimiento de los **Artículos 28 y 60 de la Constitución de la República Bolivariana de Venezuela (derecho de acceso, rectificación y Habeas Data)** y la jurisprudencia aplicable del TSJ mediante cifrado de datos personales, registro de consentimiento (`privacy_accepted_at`) y anonimización bajo solicitud, respetando la excepción legal de conservación e inmutabilidad tributaria establecida en el Código Orgánico Tributario (COT). |
+| **RNF-LEG-004** | Retención de datos fiscales y auditoría | Los registros de auditoría (`audit_trail`), libros contables/fiscales y comprobantes electrónicos deben conservarse de forma íntegra y accesible por un mínimo de **10 años**, en cumplimiento del **Artículo 44 del Código de Comercio de Venezuela** y el **Código Orgánico Tributario (COT)** respecto al término máximo de prescripción tributaria. |
 
 ---
 
@@ -115,6 +117,6 @@ Este documento describe los requisitos no funcionales del sistema Praxis ERP/CRM
 
 | ID | Requisito | Descripción |
 | :--- | :--- | :--- |
-| **RNF-SUP-001** | Manual de usuario | El sistema debe incluir un manual de usuario con capturas de pantalla y guías paso a paso. |
+| **RNF-SUP-001** | Manual de usuario | El sistema debe incluir un manual de usuario con capturas de pantalla y guías paso a paso por rol y sector. |
 | **RNF-SUP-002** | Soporte | Canal de soporte técnico (correo o ticket) con tiempos de respuesta de máximo 24 horas hábiles. |
-| **RNF-SUP-003** | Capacitación | Material de capacitación en video (tutoriales) para las funcionalidades principales. |
+| **RNF-SUP-003** | Capacitación | Material de capacitación en video (tutoriales) para las funcionalidades principales y contingencia offline. |

@@ -1,59 +1,72 @@
-version: '3.8'
-
 services:
   # ============================================
-  # Base de Datos (PostgreSQL 16)
+  # Base de Datos (PostgreSQL 16 - Perfil Bajo Consumo)
   # ============================================
   postgres:
     image: postgres:16-alpine
     container_name: praxis-postgres
     restart: unless-stopped
+    mem_limit: 256m
+    command: >
+      postgres
+      -c shared_buffers=64MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=32MB
+      -c max_connections=30
     environment:
       POSTGRES_USER: praxis
       POSTGRES_PASSWORD: secret
       POSTGRES_DB: praxis
+      TZ: America/Caracas
     ports:
       - "5432:5432"
     volumes:
-      - ./docker/volumes/postgres:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
     networks:
       - praxis-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U praxis"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U praxis -d praxis"]
+      interval: 15s
       timeout: 5s
       retries: 5
 
   # ============================================
-  # Cache / Colas (Redis 7)
+  # Cache / Colas (Redis 7 - Límite 64MB)
   # ============================================
   redis:
     image: redis:7-alpine
     container_name: praxis-redis
     restart: unless-stopped
+    mem_limit: 96m
+    command: redis-server --maxmemory 64mb --maxmemory-policy allkeys-lru
     ports:
       - "6379:6379"
+    volumes:
+      - redis_data:/data
     networks:
       - praxis-network
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
+      interval: 15s
       timeout: 5s
       retries: 5
 
   # ============================================
-  # Backend (Laravel 11)
+  # Backend API (Laravel 11)
   # ============================================
   backend:
     build:
-      context: ./src/backend
+      context: ../src/backend
       dockerfile: ../../docker/backend/Dockerfile
     container_name: praxis-backend
     restart: unless-stopped
+    mem_limit: 300m
+    working_dir: /var/www/html
     environment:
       APP_ENV: local
-      APP_DEBUG: true
+      APP_DEBUG: "true"
       APP_URL: http://localhost:8000
+      APP_TIMEZONE: America/Caracas
       DB_CONNECTION: pgsql
       DB_HOST: postgres
       DB_PORT: 5432
@@ -62,10 +75,13 @@ services:
       DB_PASSWORD: secret
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      QUEUE_CONNECTION: sync
+      CACHE_STORE: redis
+      MAIL_MAILER: log
     ports:
       - "8000:8000"
     volumes:
-      - ./src/backend:/var/www/html
+      - ../src/backend:/var/www/html
     depends_on:
       postgres:
         condition: service_healthy
@@ -75,25 +91,75 @@ services:
       - praxis-network
 
   # ============================================
-  # Frontend (React 18 + TypeScript)
+  # Frontend SPA / PWA (React 18 + TypeScript)
   # ============================================
   frontend:
     build:
-      context: ./src/frontend
+      context: ../src/frontend
       dockerfile: ../../docker/frontend/Dockerfile
     container_name: praxis-frontend
     restart: unless-stopped
+    mem_limit: 600m
+    working_dir: /app
     environment:
       VITE_API_URL: http://localhost:8000/api/v1
+      NODE_OPTIONS: "--max-old-space-size=512"
     ports:
       - "3000:3000"
     volumes:
-      - ./src/frontend:/app
+      - ../src/frontend:/app
       - /app/node_modules
     depends_on:
       - backend
     networks:
       - praxis-network
+
+  # ============================================
+  # Servicios Opcionales (Solo encender cuando se prueben)
+  # Comando: docker compose --profile tools up -d
+  # ============================================
+  queue-worker:
+    profiles: ["tools"]
+    build:
+      context: ../src/backend
+      dockerfile: ../../docker/backend/Dockerfile
+    container_name: praxis-queue-worker
+    restart: unless-stopped
+    mem_limit: 180m
+    working_dir: /var/www/html
+    command: php artisan queue:work redis --sleep=3 --tries=2 --memory=128
+    environment:
+      APP_ENV: local
+      APP_TIMEZONE: America/Caracas
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_DATABASE: praxis
+      DB_USERNAME: praxis
+      DB_PASSWORD: secret
+      REDIS_HOST: redis
+      QUEUE_CONNECTION: redis
+    volumes:
+      - ../src/backend:/var/www/html
+    depends_on:
+      - backend
+    networks:
+      - praxis-network
+
+  mailpit:
+    profiles: ["tools"]
+    image: axllent/mailpit:latest
+    container_name: praxis-mailpit
+    restart: unless-stopped
+    mem_limit: 64m
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    networks:
+      - praxis-network
+
+volumes:
+  postgres_data:
+  redis_data:
 
 networks:
   praxis-network:

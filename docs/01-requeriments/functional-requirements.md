@@ -1,7 +1,7 @@
-# 📋 Requisitos Funcionales - Praxis ERP/CRM v2.0
+# 📋 Requisitos Funcionales - Praxis ERP/CRM v2.1
 
-**Versión:** 2.0  
-**Fecha:** 2026-07-28  
+**Versión:** 2.1  
+**Fecha:** 2026-12-09  
 **Estado:** Aprobado  
 **Autor:** Equipo de Arquitectura Praxis
 
@@ -26,9 +26,9 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 | **RF-AUTH-002** | El sistema debe implementar autenticación de dos factores (2FA) vía Google Authenticator para usuarios con roles administrativos y financieros. | Alta |
 | **RF-AUTH-003** | El sistema debe permitir la recuperación de contraseña mediante envío de enlace al correo electrónico registrado. | Media |
 | **RF-AUTH-004** | El sistema debe bloquear el acceso después de 5 intentos fallidos de inicio de sesión consecutivos. | Alta |
-| **RF-AUTH-005** | El sistema debe registrar en la tabla `audit_trail` todos los inicios de sesión (exitosos y fallidos) con IP y User-Agent. | Alta |
+| **RF-AUTH-005** | El sistema debe registrar en la tabla `audit_trail` todos los inicios de sesión (exitosos y fallidos) con IP, User-Agent y `actor_type`. | Alta |
 | **RF-AUTH-006** | El sistema debe permitir al usuario administrador gestionar roles y permisos (RBAC) de otros usuarios. | Alta |
-| **RF-AUTH-007** | El sistema debe permitir que los usuarios del portal de proveedores inicien sesión con un flujo de autenticación separado (JWT independiente). | Alta |
+| **RF-AUTH-007** | El sistema debe implementar autenticación mediante **Laravel Sanctum** utilizando Access Tokens de corta duración combinados con Refresh Tokens rotativos, manteniendo un guard y flujo de autenticación independiente para los usuarios del portal de proveedores (`supplier_portal_users`). | Alta |
 
 ---
 
@@ -40,6 +40,7 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 | **RF-COMP-002** | Los datos de cada empresa deben estar aislados (multitenencia), sin que un usuario de una empresa pueda ver datos de otra. | Alta |
 | **RF-COMP-003** | El sistema debe permitir la creación de sucursales (`branches`) asociadas a una empresa. | Alta |
 | **RF-COMP-004** | El sistema debe permitir la configuración de parámetros fiscales por empresa (RIF, régimen fiscal, número de autorización SENIAT). | Alta |
+| **RF-COMP-005** | **Onboarding Multisectorial Dinámico:** El sistema debe permitir configurar durante el alta o administración de cada empresa su rubro comercial (`industry_sector`: `PHARMACY`, `BAKERY`, `AUTO_PARTS`, `GENERAL`), el esquema dinámico de atributos personalizados (`sector_schema` en `JSONB`) y su modalidad de emisión fiscal (`fiscal_provider`: `DIGITAL_PRINTER` o `FISCAL_MACHINE`). | Alta |
 
 ---
 
@@ -47,13 +48,13 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
-| **RF-INV-001** | El sistema debe permitir el registro de productos con: código SKU, nombre, descripción, categoría, marca, unidad de medida, precio de entrada, precio de salida, stock mínimo y máximo. | Alta |
+| **RF-INV-001** | El sistema debe permitir el registro de productos con: código SKU, nombre, descripción, categoría, marca, unidad de medida, precios, indicador de exención de IVA (`is_tax_exempt`), atributos dinámicos según sector (`custom_attributes` en `JSONB`), y stock mínimo/máximo con soporte de precisión decimal (`DECIMAL(15,4)`) para venta por peso o volumen. | Alta |
 | **RF-INV-002** | El sistema debe permitir la gestión de categorías jerárquicas (categorías y subcategorías). | Media |
 | **RF-INV-003** | El sistema debe permitir la gestión de múltiples almacenes (`warehouses`) por empresa y sucursal. | Alta |
-| **RF-INV-004** | El sistema debe registrar todos los movimientos de stock (`stock_movements`) con trazabilidad: tipo de movimiento (entrada/salida/ajuste/transferencia), cantidad, costo unitario, lote y fecha de vencimiento. | Alta |
+| **RF-INV-004** | El sistema debe registrar todos los movimientos de stock (`stock_movements`) con trazabilidad completa: tipo de movimiento (`IN`, `OUT`, `ADJUSTMENT`, `TRANSFER`), cantidad fraccionada (`DECIMAL(15,4)`), costos unitarios bimoneda (`unit_cost_ves` y `unit_cost_ref` en `USD`/`EUR` con `currency_code` y `exchange_rate` tasa BCV), lote y fecha de vencimiento. | Alta |
 | **RF-INV-005** | El sistema debe calcular automáticamente el stock disponible al realizar una venta (salida) o una compra (entrada). | Alta |
 | **RF-INV-006** | El sistema debe generar alertas (alarmas) cuando el stock de un producto caiga por debajo del mínimo configurado. | Alta |
-| **RF-INV-007** | El sistema debe permitir la búsqueda de productos por nombre, código SKU o categoría. | Alta |
+| **RF-INV-007** | El sistema debe permitir la búsqueda de productos por nombre, código SKU, categoría o atributos dinámicos (`JSONB`). | Alta |
 | **RF-INV-008** | El sistema debe permitir la exportación del inventario a formato CSV/Excel. | Media |
 
 ---
@@ -63,11 +64,11 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
 | **RF-PUR-001** | El sistema debe permitir el registro de proveedores con: RIF, razón social, contacto, teléfono, correo, dirección, condiciones de pago y porcentajes de retención (ISLR/IVA). | Alta |
-| **RF-PUR-002** | El sistema debe permitir la creación de órdenes de compra con selección de productos, cantidades y precios. | Alta |
-| **RF-PUR-003** | El sistema debe permitir el envío de órdenes de compra a los proveedores (cambio de estado a SENT). | Alta |
-| **RF-PUR-004** | El sistema debe permitir la recepción de mercancía, actualizando automáticamente el stock y generando el movimiento de entrada. | Alta |
-| **RF-PUR-005** | El sistema debe permitir el registro de facturas de compra con: número de factura, número de control SENIAT, base imponible, IVA, retenciones y total. | Alta |
-| **RF-PUR-006** | El sistema debe calcular automáticamente las retenciones de ISLR e IVA según la configuración del proveedor. | Alta |
+| **RF-PUR-002** | El sistema debe permitir la creación de órdenes de compra con selección de productos, cantidades fraccionadas (`DECIMAL(15,4)`) y precios. | Alta |
+| **RF-PUR-003** | El sistema debe permitir el envío de órdenes de compra a los proveedores (cambio de estado a `SENT`). | Alta |
+| **RF-PUR-004** | El sistema debe permitir la recepción de mercancía (total o parcial), actualizando automáticamente el stock y generando el movimiento de entrada. | Alta |
+| **RF-PUR-005** | El sistema debe permitir el registro de facturas de compra discriminando el **Monto Exento (`exempt_amount`)**, base imponible (`base_amount`), IVA, retenciones y total, vinculando automáticamente a proveedores que ya operen como inquilinos en Praxis mediante `linked_company_id` (Puente B2B). | Alta |
+| **RF-PUR-006** | El sistema debe calcular automáticamente las retenciones de ISLR e IVA según la configuración fiscal del proveedor y emitir el Comprobante de Retención oficial con correlativo estricto en formato `AAAAMM00000001` (`retention_voucher_number`). | Alta |
 | **RF-PUR-007** | El sistema debe permitir generar el Libro de Compras mensual en formato CSV/Excel (estructura SENIAT). | Alta |
 | **RF-PUR-008** | El sistema debe permitir la búsqueda de órdenes de compra por proveedor, fecha o estado. | Media |
 
@@ -77,16 +78,18 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
-| **RF-SAL-001** | El sistema debe permitir el registro de clientes con: RIF/Cédula, nombre, correo, teléfono, dirección y segmento (Premium, Regular, Ocasional). | Alta |
-| **RF-SAL-002** | El sistema debe permitir la emisión de facturas electrónicas con los campos exigidos por el SENIAT: número de control, RIF del cliente, base imponible, IVA, total y código QR. | Alta |
-| **RF-SAL-003** | El sistema debe generar automáticamente el número de control de la factura según la normativa SENIAT. | Alta |
-| **RF-SAL-004** | El sistema debe generar un código QR para cada factura con los datos de la operación. | Alta |
-| **RF-SAL-005** | El sistema debe permitir la anulación de facturas con registro del motivo y usuario. | Alta |
-| **RF-SAL-006** | El sistema debe descontar automáticamente el stock de los productos al emitir una factura. | Alta |
+| **RF-SAL-001** | El sistema debe permitir el registro de clientes con: RIF/Cédula (con índice ciego `ci_rif_hash`), nombre, correo, teléfono, dirección, segmento (`PREMIUM`, `REGULAR`, `OCASIONAL`) y marca temporal de aceptación de privacidad (`privacy_accepted_at`). | Alta |
+| **RF-SAL-002** | El sistema debe permitir la emisión de documentos fiscales (`INVOICE`, `CREDIT_NOTE`, `DEBIT_NOTE`) integrándose vía API con una **Imprenta Digital autorizada (Providencia SNAT/2024/000102)** o un **Agente Local de Máquina Fiscal** para obtener y almacenar de forma inmutable el número de control y validación fiscal. | Alta |
+| **RF-SAL-003** | El sistema debe delegar la asignación del número de control fiscal a la Imprenta Digital autorizada o Máquina Fiscal homologada, registrando el número devuelto en `control_number` sin generación sintética local. | Alta |
+| **RF-SAL-004** | El sistema debe recibir, almacenar y renderizar en la representación impresa/PDF el código QR oficial devuelto por la Imprenta Digital autorizada o el dispositivo fiscal homologado. | Alta |
+| **RF-SAL-005** | El sistema debe prohibir el borrado o alteración de facturas fiscalizadas (`FISCALIZED`), gestionando devoluciones, descuentos posteriores o anulaciones fiscales exclusivamente mediante la emisión de **Notas de Crédito (`CREDIT_NOTE`) o Notas de Débito (`DEBIT_NOTE`)** referenciadas a la factura original (`parent_invoice_id`). | Alta |
+| **RF-SAL-006** | El sistema debe descontar automáticamente el stock de los productos al emitir una factura (o reingresarlo al emitir una Nota de Crédito por devolución). | Alta |
 | **RF-SAL-007** | El sistema debe permitir generar el Libro de Ventas mensual en formato CSV/Excel (estructura SENIAT). | Alta |
 | **RF-SAL-008** | El sistema debe permitir la búsqueda de facturas por cliente, fecha, número de factura o número de control. | Media |
 | **RF-SAL-009** | El sistema debe permitir la descarga de facturas en formato PDF y XML. | Alta |
 | **RF-SAL-010** | El sistema debe permitir el registro de interacciones con clientes (llamadas, correos, reuniones) para el módulo CRM. | Media |
+| **RF-SAL-011** | **Operación Bimoneda, Pagos Mixtos e IGTF:** El sistema debe soportar facturación bimoneda (`VES` y `USD`/`EUR` bajo tasa oficial BCV), desglosando obligatoriamente Monto Exento, Base Imponible, alícuotas de IVA (`16%`, `8%`, `15%`), pagos mixtos multimoneda (`sales_invoice_payments`) y el cálculo automático de la percepción del **IGTF (3%)** sobre porciones pagadas en divisas. | Alta |
+| **RF-SAL-012** | **Modo POS Offline-First:** El punto de venta debe operar de forma autónoma sin conexión a internet persistiendo borradores locales en **IndexedDB (`Dexie.js`)** con generación de `client_uuid`, ejecutando al reconectar una sincronización idempotente sin duplicados y encolando los documentos para fiscalización ante la Imprenta Digital o Máquina Fiscal. | Alta |
 
 ---
 
@@ -94,11 +97,11 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
-| **RF-B2B-001** | El sistema debe permitir a los proveedores acceder a un portal web separado con autenticación propia. | Alta |
+| **RF-B2B-001** | El sistema debe permitir a los proveedores acceder a un portal web separado con autenticación propia (o mediante vínculo directo de empresa `linked_company_id`). | Alta |
 | **RF-B2B-002** | El proveedor debe poder visualizar las órdenes de compra asignadas a su empresa. | Alta |
 | **RF-B2B-003** | El proveedor debe poder generar una cotización (`b2b_quote`) en respuesta a una orden de compra, ajustando precios y plazos de entrega. | Alta |
 | **RF-B2B-004** | El comprador debe poder aceptar o rechazar la cotización del proveedor. | Alta |
-| **RF-B2B-005** | El sistema debe permitir la comunicación (mensajería) entre comprador y proveedor asociada a una orden de compra (`b2b_messages`). | Alta |
+| **RF-B2B-005** | El sistema debe permitir la comunicación (mensajería) entre comprador y proveedor asociada a una orden de compra (`b2b_messages`) con trazabilidad estricta de remitente (`buyer_user_id` o `supplier_user_id`). | Alta |
 | **RF-B2B-006** | El sistema debe notificar al proveedor por correo electrónico cuando se le asigne una nueva orden de compra. | Media |
 | **RF-B2B-007** | El sistema debe notificar al comprador cuando el proveedor responda con una cotización o un mensaje. | Media |
 
@@ -109,8 +112,8 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
 | **RF-ACC-001** | El sistema debe permitir la configuración del Plan de Cuentas (Catálogo de Cuentas) según el estándar venezolano. | Alta |
-| **RF-ACC-002** | El sistema debe generar automáticamente asientos contables al emitir facturas de venta (débito a Clientes, crédito a Ingresos e IVA por Pagar). | Alta |
-| **RF-ACC-003** | El sistema debe generar automáticamente asientos contables al registrar facturas de compra. | Alta |
+| **RF-ACC-002** | El sistema debe generar automáticamente asientos contables al emitir facturas de venta y notas de crédito/débito (débito/crédito a Clientes, Ingresos, IVA por Pagar e IGTF percibido). | Alta |
+| **RF-ACC-003** | El sistema debe generar automáticamente asientos contables al registrar facturas de compra y sus comprobantes de retención. | Alta |
 | **RF-ACC-004** | El sistema debe verificar que todo asiento esté balanceado (suma de débitos = suma de créditos). | Alta |
 | **RF-ACC-005** | El sistema debe permitir la consulta de asientos contables por fecha, tipo de documento o cuenta. | Media |
 
@@ -120,11 +123,12 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
-| **RF-FIS-001** | El sistema debe permitir la configuración de tasas impositivas (IVA, ISLR, municipales) por período. | Alta |
+| **RF-FIS-001** | El sistema debe permitir la configuración de tasas impositivas (`IVA`, `ISLR`, `IGTF`, `MUNICIPAL`) por período. | Alta |
 | **RF-FIS-002** | El sistema debe generar el Libro de Compras en el formato requerido por el SENIAT. | Alta |
 | **RF-FIS-003** | El sistema debe generar el Libro de Ventas en el formato requerido por el SENIAT. | Alta |
-| **RF-FIS-004** | El sistema debe generar la declaración de IVA mensual con base en los libros de compras y ventas. | Alta |
+| **RF-FIS-004** | El sistema debe generar la declaración de IVA e IGTF con base en los libros de compras y ventas. | Alta |
 | **RF-FIS-005** | El sistema debe almacenar el historial de reportes fiscales generados en la tabla `fiscal_reports`. | Alta |
+| **RF-FIS-006** | **Archivo TXT de Retenciones IVA (SENIAT):** El sistema debe generar el archivo plano en formato `.TXT` oficial exigido por el portal fiscal del SENIAT para las declaraciones quincenales de retenciones de IVA de Sujetos Pasivos Especiales conforme a la **Providencia Administrativa SNAT/2025/000054**. | Alta |
 
 ---
 
@@ -142,11 +146,11 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
-| **RF-REP-001** | El sistema debe mostrar un dashboard con métricas clave: ventas del día, productos con stock crítico, facturas pendientes. | Alta |
+| **RF-REP-001** | El sistema debe mostrar un dashboard con métricas clave: ventas del día (en VES y referencia USD BCV), productos con stock crítico, facturas pendientes y estado de cola offline. | Alta |
 | **RF-REP-002** | El sistema debe permitir generar reportes de ventas por período, producto y cliente. | Alta |
-| **RF-REP-003** | El sistema debe permitir generar reportes de inventario (stock actual, productos agotados, productos con stock bajo). | Alta |
+| **RF-REP-003** | El sistema debe permitir generar reportes de inventario (stock actual, productos agotados, productos con stock bajo y vencimientos). | Alta |
 | **RF-REP-004** | El sistema debe permitir exportar todos los reportes a CSV, Excel y PDF. | Media |
-| **RF-REP-005** | El sistema debe permitir visualizar gráficos interactivos (ventas por mes, productos más vendidos, etc.). | Media |
+| **RF-REP-005** | El sistema debe permitir visualizar gráficos interactivos (ventas por mes, productos más vendidos, distribución de medios de pago). | Media |
 
 ---
 
@@ -154,7 +158,7 @@ Este documento describe los requisitos funcionales del sistema Praxis ERP/CRM. C
 
 | ID | Requisito | Prioridad |
 | :--- | :--- | :--- |
-| **RF-AUD-001** | El sistema debe registrar en `audit_trail` todas las operaciones de creación, modificación y eliminación en las tablas críticas (productos, ventas, compras, usuarios, proveedores). | Alta |
-| **RF-AUD-002** | El sistema debe almacenar en `audit_trail` la IP del usuario, el User-Agent y la acción realizada. | Alta |
-| **RF-AUD-003** | El sistema debe almacenar en `audit_trail` los datos anteriores y posteriores a la modificación en formato JSON. | Alta |
-| **RF-AUD-004** | El sistema debe permitir la consulta del historial de auditoría por usuario, tabla o rango de fechas. | Media |
+| **RF-AUD-001** | El sistema debe registrar en `audit_trail` todas las operaciones de creación, modificación, fiscalización y eliminación lógica en las tablas críticas (productos, ventas, compras, usuarios, proveedores). | Alta |
+| **RF-AUD-002** | El sistema debe almacenar en `audit_trail` el tipo de actor (`actor_type`), IP del usuario, el User-Agent y la acción realizada. | Alta |
+| **RF-AUD-003** | El sistema debe almacenar en `audit_trail` los datos anteriores y posteriores a la modificación en formato `JSONB`. | Alta |
+| **RF-AUD-004** | El sistema debe permitir la consulta del historial de auditoría por usuario, tabla o rango de fechas, impidiendo cualquier modificación o borrado sobre los registros almacenados. | Media |

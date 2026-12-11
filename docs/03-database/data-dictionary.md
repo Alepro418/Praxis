@@ -1,7 +1,7 @@
-# 🗃️ Diccionario de Datos - Praxis ERP/CRM v2.0
+# 🗃️ Diccionario de Datos - Praxis ERP/CRM v2.1
 
-**Versión:** 2.0  
-**Fecha:** 2026-07-22  
+**Versión:** 2.1  
+**Fecha:** 2026-12-09  
 **Base de Datos:** PostgreSQL 16+  
 **Autor:** Equipo Praxis
 
@@ -10,15 +10,16 @@
 ## 🔹 Convenciones Generales
 
 - **Primary Key:** `UUID` (generado con `gen_random_uuid()` en PostgreSQL).
-- **Auditoría:** Todas las tablas incluyen los siguientes campos (se omiten en las tablas individuales por claridad, pero **TODAS** las tablas los tienen):
+- **Auditoría:** Todas las tablas incluyen los siguientes campos (se omiten en las tablas individuales por claridad, salvo excepciones explícitas):
   - `created_by` (UUID → `users.id`, NOT NULL)
   - `updated_by` (UUID → `users.id`, NOT NULL)
   - `created_at` (TIMESTAMPTZ, NOT NULL, DEFAULT `CURRENT_TIMESTAMP`)
   - `updated_at` (TIMESTAMPTZ, NOT NULL, DEFAULT `CURRENT_TIMESTAMP`)
-- **Soft Delete:** `deleted_at` (TIMESTAMPTZ, NULL) – para conservar histórico y cumplir con auditoría.
-- **Moneda:** `DECIMAL(15,2)` para todos los campos monetarios (bolívares).
+  - *Excepción (`audit_trail`):* La tabla `audit_trail` es estrictamente inmutable (*append-only*) para garantizar trazabilidad fiscal y forense; por lo tanto, **NO** incluye los campos `updated_by`, `updated_at` ni `deleted_at`.
+- **Soft Delete:** `deleted_at` (TIMESTAMPTZ, NULL) – para conservar histórico y cumplir con auditoría (no aplica en `audit_trail`).
+- **Moneda y Operación Bimoneda:** `DECIMAL(15,2)` para importes monetarios estándar y `DECIMAL(15,4)` para tasas de cambio y costos unitarios de precisión. El sistema soporta operación **bimoneda (`VES` y `USD`/`EUR` bajo referencia oficial BCV)**, registrando el código de moneda (`VARCHAR(3)`), la tasa de cambio vigente (`exchange_rate`) y el equivalente expresado en bolívares (`VES`) conforme a la normativa fiscal venezolana.
 - **Identificación Fiscal:** `VARCHAR(15)` para RIF, con formato `J-12345678-9` (validación en aplicación).
-- **Índices recomendados:** Crear índices en todas las claves foráneas y en campos de búsqueda frecuente (`rif`, `code`, `invoice_number`, `email`).
+- **Índices recomendados:** Crear índices en todas las claves foráneas, índices GIN en columnas `JSONB` de atributos dinámicos (`custom_attributes`), índices únicos compuestos para aislamiento multi-tenant (`(company_id, email)`), y búsquedas frecuentes (`rif`, `ci_rif_hash`, `email_hash`, `code`, `invoice_number`, `client_uuid`).
 
 ---
 
@@ -32,6 +33,9 @@
 | `trade_name` | VARCHAR(200) | SÍ | – | Nombre Comercial |
 | `rif` | VARCHAR(15) | NO | – | RIF (único por empresa) |
 | `tax_regime` | VARCHAR(50) | NO | – | Régimen fiscal (Ej: General, Especial, Exportador) |
+| `industry_sector` | VARCHAR(50) | NO | `'GENERAL'` | Sector comercial (Ej: `PHARMACY`, `BAKERY`, `AUTO_PARTS`, `GENERAL`) |
+| `sector_schema` | JSONB | NO | `'{}'` | Configuración de metadatos y reglas dinámicas según el sector |
+| `fiscal_provider` | VARCHAR(30) | NO | `'DIGITAL_PRINTER'` | Modalidad de emisión fiscal (Ej: `DIGITAL_PRINTER`, `FISCAL_MACHINE`) |
 | `address` | TEXT | NO | – | Dirección fiscal completa |
 | `phone` | VARCHAR(20) | SÍ | – | Teléfono principal |
 | `email` | VARCHAR(150) | SÍ | – | Correo corporativo |
@@ -60,8 +64,9 @@
 | `company_id` | UUID | NO | – | FK → `companies(id)` (multitenencia) |
 | `branch_id` | UUID | SÍ | `NULL` | FK → `branches(id)` (NULL si es superadmin) |
 | `name` | VARCHAR(100) | NO | – | Nombre completo del usuario |
-| `email` | VARCHAR(150) | NO | – | Correo electrónico (único) |
-| `password` | TEXT | NO | – | Hash de contraseña (bcrypt) |
+| `email` | VARCHAR(150) | NO | – | Correo electrónico (restricción `UNIQUE(company_id, email)` para permitir acceso multi-empresa a contadores/gerentes) |
+| `email_hash` | VARCHAR(64) | NO | – | Hash determinístico SHA-256/HMAC del correo para *Blind Indexing* y búsquedas cifradas |
+| `password` | TEXT | NO | – | Hash de contraseña (bcrypt/Argon2id) |
 | `two_factor_secret` | TEXT | SÍ | `NULL` | Secreto para 2FA (Google Authenticator) |
 | `two_factor_recovery_codes` | TEXT | SÍ | `NULL` | Códigos de respaldo encriptados |
 | `is_active` | BOOLEAN | NO | `true` | Usuario activo/desactivado |
@@ -76,30 +81,45 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 ---
 
 ### Tabla: `audit_trail`
+*(Nota: Tabla estrictamente append-only; excluye `updated_by`, `updated_at` y `deleted_at`.)*
+
 | Campo | Tipo | Nulo | Predeterminado | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `id` | UUID | NO | `gen_random_uuid()` | PK |
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
-| `user_id` | UUID | SÍ | `NULL` | FK → `users(id)` (NULL si es sistema o anónimo) |
+| `actor_type` | VARCHAR(20) | NO | `'USER'` | Tipo de actor que ejecuta la acción (`USER`, `SUPPLIER_USER`, `SYSTEM`) |
+| `user_id` | UUID | SÍ | `NULL` | FK → `users(id)` o `supplier_portal_users(id)` según `actor_type` (NULL si es `SYSTEM`) |
 | `ip_address` | INET | SÍ | – | Dirección IP desde donde se realizó la acción |
 | `user_agent` | TEXT | SÍ | – | Navegador/SO del usuario |
-| `action` | VARCHAR(50) | NO | – | Ej: `CREATE`, `UPDATE`, `DELETE`, `LOGIN`, `EXPORT` |
+| `action` | VARCHAR(50) | NO | – | Ej: `CREATE`, `UPDATE`, `DELETE`, `LOGIN`, `EXPORT`, `FISCALIZE` |
 | `table_name` | VARCHAR(100) | SÍ | – | Tabla afectada |
 | `record_id` | UUID | SÍ | – | ID del registro afectado |
 | `old_data` | JSONB | SÍ | – | Datos previos a la modificación (en JSON) |
 | `new_data` | JSONB | SÍ | – | Datos nuevos (en JSON) |
-| `created_at` | TIMESTAMPTZ | NO | `CURRENT_TIMESTAMP` | Momento exacto de la acción (índice obligatorio) |
+| `created_at` | TIMESTAMPTZ | NO | `CURRENT_TIMESTAMP` | Momento exacto e inmutable de la acción (índice obligatorio) |
 
 ---
 
-## 📦 Módulo 1: Inventario y Logística
+### Tabla: `exchange_rates`
+| Campo | Tipo | Nulo | Predeterminado | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | UUID | NO | `gen_random_uuid()` | PK |
+| `currency_code` | VARCHAR(3) | NO | – | Código ISO de la divisa (`USD`, `EUR`) |
+| `rate_to_ves` | DECIMAL(15,4) | NO | – | Tasa de conversión oficial hacia Bolívares (`VES`) |
+| `effective_date` | DATE | NO | – | Fecha de vigencia fiscal de la tasa |
+| `source` | VARCHAR(30) | NO | `'BCV'` | Fuente oficial de la tasa (Ej: `BCV`) |
+| `created_at` | TIMESTAMPTZ | NO | `CURRENT_TIMESTAMP` | Fecha y hora de registro de la tasa |
+
+---
+
+## 📦 Módulo 1: Inventario y Logística Multisectorial
 
 ### Tabla: `categories`
 | Campo | Tipo | Nulo | Predeterminado | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `id` | UUID | NO | `gen_random_uuid()` | PK |
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
-| `name` | VARCHAR(100) | NO | – | Nombre de la categoría (Ej: Electrónicos, Alimentos) |
+| `name` | VARCHAR(100) | NO | – | Nombre de la categoría (Ej: Electrónicos, Alimentos, Medicamentos) |
 | `parent_id` | UUID | SÍ | `NULL` | FK → `categories(id)` (para subcategorías) |
 
 ---
@@ -125,11 +145,13 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `description` | TEXT | SÍ | – | Descripción detallada |
 | `unit_type` | VARCHAR(20) | NO | – | Unidad: `Unidad`, `Kg`, `Litro`, `Metro`, `Caja` |
 | `is_service` | BOOLEAN | NO | `false` | `true` si es servicio (no maneja stock) |
+| `is_tax_exempt` | BOOLEAN | NO | `false` | `true` si el producto/servicio está exento de IVA según normativa SENIAT |
 | `weight` | DECIMAL(10,2) | SÍ | – | Peso en Kg (para logística) |
 | `volume` | DECIMAL(10,2) | SÍ | – | Volumen en m³ |
-| `tax_percentage` | DECIMAL(5,2) | NO | `16.00` | IVA aplicable (generalmente 16%) |
-| `min_stock` | INTEGER | NO | `0` | Stock mínimo para alarmas |
-| `max_stock` | INTEGER | SÍ | `NULL` | Stock máximo (opcional) |
+| `tax_percentage` | DECIMAL(5,2) | NO | `16.00` | Alícuota de IVA aplicable (`16.00`, `8.00`, `15.00`, o `0.00` si es exento) |
+| `min_stock` | DECIMAL(15,4) | NO | `0.0000` | Stock mínimo para alarmas (soporta fracciones por peso/volumen) |
+| `max_stock` | DECIMAL(15,4) | SÍ | `NULL` | Stock máximo opcional (soporta fracciones por peso/volumen) |
+| `custom_attributes` | JSONB | NO | `'{}'` | Atributos específicos del sector (Ej: principio activo, número de parte OEM, ingredientes). **Requiere índice GIN.** |
 | `is_active` | BOOLEAN | NO | `true` | Producto activo/desactivado |
 
 ---
@@ -155,21 +177,25 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `document_type` | VARCHAR(20) | NO | – | `PURCHASE`, `SALE`, `ADJUSTMENT`, `TRANSFER` |
 | `document_id` | UUID | NO | – | ID del documento origen (factura, orden, etc.) |
 | `movement_type` | VARCHAR(10) | NO | – | `IN` o `OUT` |
-| `quantity` | INTEGER | NO | – | Cantidad movida |
-| `unit_cost` | DECIMAL(15,2) | NO | – | Costo unitario en ese momento (para FIFO/Promedio) |
+| `quantity` | DECIMAL(15,4) | NO | – | Cantidad movida (soporta decimales para peso/volumen) |
+| `currency_code` | VARCHAR(3) | NO | `'VES'` | Moneda de origen del costo (`VES`, `USD`, `EUR`) |
+| `exchange_rate` | DECIMAL(15,4) | NO | `1.0000` | Tasa de cambio BCV aplicada al movimiento |
+| `unit_cost_ves` | DECIMAL(15,4) | NO | – | Costo unitario expresado en Bolívares (`VES`) |
+| `unit_cost_ref` | DECIMAL(15,4) | NO | – | Costo unitario en moneda de referencia (`USD`/`EUR`) |
 | `lot_number` | VARCHAR(50) | SÍ | – | Número de lote (si aplica) |
 | `expiry_date` | DATE | SÍ | – | Fecha de vencimiento (si aplica) |
 | `created_by` | UUID | NO | – | FK → `users(id)` (quién registró el movimiento) |
 
 ---
 
-## 📦 Módulo 2: Compras y Proveedores (con B2B)
+## 📦 Módulo 2: Compras y Proveedores (con Puente B2B)
 
 ### Tabla: `suppliers`
 | Campo | Tipo | Nulo | Predeterminado | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `id` | UUID | NO | `gen_random_uuid()` | PK |
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
+| `linked_company_id` | UUID | SÍ | `NULL` | FK → `companies(id)` (vincula automáticamente comercios/distribuidores ya registrados en Praxis) |
 | `rif` | VARCHAR(15) | NO | – | RIF (único por empresa) |
 | `business_name` | VARCHAR(200) | NO | – | Razón Social |
 | `contact_name` | VARCHAR(100) | SÍ | – | Persona de contacto |
@@ -213,8 +239,8 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `id` | UUID | NO | `gen_random_uuid()` | PK |
 | `purchase_order_id` | UUID | NO | – | FK → `purchase_orders(id)` |
 | `product_id` | UUID | NO | – | FK → `products(id)` |
-| `quantity` | INTEGER | NO | – | Cantidad pedida |
-| `received_quantity` | INTEGER | SÍ | `0` | Cantidad recibida (para recepciones parciales) |
+| `quantity` | DECIMAL(15,4) | NO | – | Cantidad pedida (soporta fracciones por peso/volumen) |
+| `received_quantity` | DECIMAL(15,4) | SÍ | `0.0000` | Cantidad recibida (para recepciones parciales) |
 | `unit_price` | DECIMAL(15,2) | NO | – | Precio acordado |
 | `subtotal` | DECIMAL(15,2) | NO | – | (Cantidad * Precio) |
 
@@ -230,18 +256,20 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `invoice_number` | VARCHAR(50) | NO | – | Número de factura del proveedor |
 | `control_number` | VARCHAR(50) | SÍ | – | Número de control fiscal (SENIAT) |
 | `issue_date` | DATE | NO | – | Fecha de emisión |
-| `base_amount` | DECIMAL(15,2) | NO | – | Base imponible |
+| `exempt_amount` | DECIMAL(15,2) | NO | `0.00` | Monto exento o exonerado de IVA |
+| `base_amount` | DECIMAL(15,2) | NO | – | Base imponible gravada |
 | `iva_amount` | DECIMAL(15,2) | NO | – | IVA cargado |
 | `total` | DECIMAL(15,2) | NO | – | Total de la factura |
-| `withholding_islr` | DECIMAL(15,2) | SÍ | `0` | Retención ISLR aplicada |
-| `withholding_iva` | DECIMAL(15,2) | SÍ | `0` | Retención IVA aplicada |
+| `withholding_islr` | DECIMAL(15,2) | SÍ | `0.00` | Retención ISLR aplicada |
+| `withholding_iva` | DECIMAL(15,2) | SÍ | `0.00` | Retención IVA aplicada |
+| `retention_voucher_number` | VARCHAR(20) | SÍ | `NULL` | Número de comprobante de retención IVA (Formato SENIAT: `AAAAMM00000001`) |
 | `net_payable` | DECIMAL(15,2) | NO | – | Total - Retenciones (monto a pagar) |
 | `payment_status` | VARCHAR(20) | NO | `PENDING` | `PENDING`, `PAID`, `PARTIAL` |
 | `xml_file` | TEXT | SÍ | – | Ruta del archivo XML generado para SENIAT |
 
 ---
 
-## 📦 Módulo 3: Ventas, Clientes y CRM
+## 📦 Módulo 3: Ventas, Clientes, CRM y Cumplimiento SENIAT
 
 ### Tabla: `customers`
 | Campo | Tipo | Nulo | Predeterminado | Descripción |
@@ -249,11 +277,13 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `id` | UUID | NO | `gen_random_uuid()` | PK |
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
 | `rif` | VARCHAR(15) | NO | – | RIF o Cédula (único por empresa) |
+| `ci_rif_hash` | VARCHAR(64) | NO | – | Hash determinístico SHA-256/HMAC de Cédula/RIF para *Blind Indexing* |
 | `name` | VARCHAR(200) | NO | – | Nombre o Razón Social |
 | `email` | VARCHAR(150) | SÍ | – | Correo electrónico |
 | `phone` | VARCHAR(20) | SÍ | – | Teléfono |
 | `address` | TEXT | SÍ | – | Dirección de facturación |
 | `segment` | VARCHAR(30) | SÍ | – | `PREMIUM`, `REGULAR`, `OCASIONAL` (para CRM) |
+| `privacy_accepted_at` | TIMESTAMPTZ | SÍ | `NULL` | Fecha y hora de aceptación de política de privacidad y tratamiento de datos |
 | `is_active` | BOOLEAN | NO | `true` | Cliente activo/desactivado |
 
 ---
@@ -265,17 +295,24 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
 | `customer_id` | UUID | NO | – | FK → `customers(id)` |
 | `branch_id` | UUID | NO | – | FK → `branches(id)` (sucursal que vende) |
+| `client_uuid` | UUID | NO | – | `UNIQUE` – Identificador generado en cliente/POS para deduplicación idempotente de ventas offline |
+| `parent_invoice_id` | UUID | SÍ | `NULL` | FK → `sales_invoices(id)` (factura afectada en caso de Nota de Crédito o Nota de Débito) |
+| `document_type` | VARCHAR(20) | NO | `'INVOICE'` | Tipo de documento fiscal: `INVOICE`, `CREDIT_NOTE`, `DEBIT_NOTE` |
 | `invoice_type` | VARCHAR(30) | NO | – | `CREDITO_FISCAL`, `CONSUMO_FINAL`, `EXPORTACION` |
 | `invoice_number` | VARCHAR(20) | NO | – | Número correlativo por empresa y año |
-| `control_number` | VARCHAR(50) | NO | – | Número de control SENIAT (generado) |
+| `control_number` | VARCHAR(50) | SÍ | `NULL` | Número de control SENIAT (asignado al fiscalizar) |
 | `issue_date` | DATE | NO | – | Fecha de emisión |
 | `due_date` | DATE | SÍ | – | Fecha de vencimiento (crédito) |
-| `base_amount` | DECIMAL(15,2) | NO | – | Base imponible (sin IVA) |
-| `iva_amount` | DECIMAL(15,2) | NO | – | IVA calculado (16% generalmente) |
-| `total_amount` | DECIMAL(15,2) | NO | – | Total con IVA |
-| `payment_method` | VARCHAR(30) | NO | – | `EFECTIVO`, `TRANSFERENCIA`, `PAGO_MOVIL`, `TARJETA` |
-| `payment_reference` | VARCHAR(50) | SÍ | – | Referencia del pago |
-| `status` | VARCHAR(20) | NO | `ISSUED` | `ISSUED`, `PAID`, `CANCELLED`, `VOID` |
+| `currency_code` | VARCHAR(3) | NO | `'VES'` | Moneda principal de emisión (`VES`, `USD`, `EUR`) |
+| `exchange_rate` | DECIMAL(15,4) | NO | `1.0000` | Tasa de cambio BCV aplicada al documento |
+| `exempt_amount` | DECIMAL(15,2) | NO | `0.00` | Monto Exento de IVA |
+| `taxable_base` | DECIMAL(15,2) | NO | `0.00` | Base Imponible gravada |
+| `iva_rate` | DECIMAL(5,2) | NO | `16.00` | Alícuota de IVA aplicada (`16.00`, `8.00`, `15.00`) |
+| `iva_amount` | DECIMAL(15,2) | NO | `0.00` | Monto del IVA calculado |
+| `igtf_base_amount` | DECIMAL(15,2) | NO | `0.00` | Base imponible sujeta a IGTF (pagos percibidos en divisas) |
+| `igtf_amount` | DECIMAL(15,2) | NO | `0.00` | Monto percibido por concepto de IGTF (3%) |
+| `total_amount` | DECIMAL(15,2) | NO | – | Total general del documento (`exempt_amount + taxable_base + iva_amount + igtf_amount`) |
+| `status` | VARCHAR(30) | NO | `'LOCAL_DRAFT'` | `LOCAL_DRAFT`, `PENDING_FISCALIZATION`, `FISCALIZED`, `PAID`, `CREDITED` |
 | `qr_code` | TEXT | SÍ | – | Código QR generado según estándar SENIAT |
 | `xml_file` | TEXT | SÍ | – | Ruta del archivo XML firmado |
 | `pdf_file` | TEXT | SÍ | – | Ruta del PDF para descarga |
@@ -289,11 +326,26 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `invoice_id` | UUID | NO | – | FK → `sales_invoices(id)` |
 | `product_id` | UUID | NO | – | FK → `products(id)` |
 | `description` | TEXT | SÍ | – | Descripción en el momento de la venta |
-| `quantity` | INTEGER | NO | – | Cantidad |
+| `quantity` | DECIMAL(15,4) | NO | – | Cantidad vendida (soporta fracciones por peso/volumen) |
 | `unit_price` | DECIMAL(15,2) | NO | – | Precio unitario |
-| `discount` | DECIMAL(15,2) | SÍ | `0` | Descuento por línea |
-| `subtotal` | DECIMAL(15,2) | NO | – | (Cantidad * Precio) - Descuento |
+| `discount` | DECIMAL(15,2) | SÍ | `0.00` | Descuento por línea |
+| `subtotal` | DECIMAL(15,2) | NO | – | `(Cantidad * Precio) - Descuento` |
 | `tax_amount` | DECIMAL(15,2) | NO | – | IVA de la línea |
+
+---
+
+### Tabla: `sales_invoice_payments`
+| Campo | Tipo | Nulo | Predeterminado | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `id` | UUID | NO | `gen_random_uuid()` | PK |
+| `invoice_id` | UUID | NO | – | FK → `sales_invoices(id)` |
+| `payment_method` | VARCHAR(30) | NO | – | `EFECTIVO_VES`, `EFECTIVO_USD`, `PAGO_MOVIL`, `TRANSFERENCIA`, `PUNTO_VENTA`, `ZELLE`, `BIOPAGO` |
+| `currency_code` | VARCHAR(3) | NO | – | Moneda en la que se recibió el pago (`VES`, `USD`, `EUR`) |
+| `amount` | DECIMAL(15,2) | NO | – | Monto recibido en la moneda original del pago |
+| `exchange_rate` | DECIMAL(15,4) | NO | `1.0000` | Tasa BCV aplicada a la transacción de pago |
+| `amount_ves` | DECIMAL(15,2) | NO | – | Equivalente liquidado en Bolívares (`VES`) |
+| `applies_igtf` | BOOLEAN | NO | `false` | `true` si el medio/moneda de pago genera percepción de IGTF (3%) |
+| `reference` | VARCHAR(100) | SÍ | `NULL` | Número de referencia bancaria, aprobación POS o serial |
 
 ---
 
@@ -353,8 +405,8 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | :--- | :--- | :--- | :--- | :--- |
 | `id` | UUID | NO | `gen_random_uuid()` | PK |
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
-| `tax_type` | VARCHAR(20) | NO | – | `IVA`, `ISLR`, `MUNICIPAL` |
-| `percentage` | DECIMAL(5,2) | NO | – | Porcentaje (Ej: 16.00) |
+| `tax_type` | VARCHAR(20) | NO | – | `IVA`, `ISLR`, `IGTF`, `MUNICIPAL` |
+| `percentage` | DECIMAL(5,2) | NO | – | Porcentaje (Ej: 16.00, 8.00, 15.00, 3.00) |
 | `effective_date` | DATE | NO | – | Fecha desde la cual aplica |
 | `is_active` | BOOLEAN | NO | `true` | Configuración activa/desactivada |
 
@@ -365,7 +417,7 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | :--- | :--- | :--- | :--- | :--- |
 | `id` | UUID | NO | `gen_random_uuid()` | PK |
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
-| `report_type` | VARCHAR(20) | NO | – | `LIBRO_COMPRAS`, `LIBRO_VENTAS`, `DECLARACION_IVA` |
+| `report_type` | VARCHAR(20) | NO | – | `LIBRO_COMPRAS`, `LIBRO_VENTAS`, `DECLARACION_IVA`, `DECLARACION_IGTF` |
 | `period_year` | INTEGER | NO | – | Año fiscal |
 | `period_month` | INTEGER | NO | – | Mes fiscal |
 | `file_url` | TEXT | NO | – | Ruta del archivo generado (XML/CSV/PDF) |
@@ -384,7 +436,7 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `user_id` | UUID | SÍ | `NULL` | FK → `users(id)` (si tiene acceso al sistema) |
 | `first_name` | VARCHAR(100) | NO | – | Nombre |
 | `last_name` | VARCHAR(100) | NO | – | Apellido |
-| `ci` | VARCHAR(15) | NO | – | Cédula de Identidad (única) |
+| `ci` | VARCHAR(15) | NO | – | Cédula de Identidad (única por empresa) |
 | `phone` | VARCHAR(20) | SÍ | – | Teléfono |
 | `email` | VARCHAR(150) | SÍ | – | Correo personal |
 | `position` | VARCHAR(100) | NO | – | Cargo |
@@ -422,7 +474,7 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 
 ## 📦 Módulo 6: B2B y Portal de Proveedores
 
-*Este módulo permite la comunicación directa entre el comprador y el proveedor dentro del sistema (solicitudes, cotizaciones y mensajería).*
+*Este módulo permite la comunicación directa entre el comprador y el proveedor dentro del sistema (solicitudes, cotizaciones y mensajería con integridad referencial estricta).*
 
 ### Tabla: `supplier_portal_users`
 | Campo | Tipo | Nulo | Predeterminado | Descripción |
@@ -474,10 +526,11 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 | `company_id` | UUID | NO | – | FK → `companies(id)` |
 | `purchase_order_id` | UUID | NO | – | FK → `purchase_orders(id)` |
 | `sender_type` | VARCHAR(20) | NO | – | `BUYER` o `SUPPLIER` |
-| `sender_user_id` | UUID | NO | – | Puede ser `users(id)` o `supplier_portal_users(id)` |
+| `buyer_user_id` | UUID | SÍ | `NULL` | FK → `users(id)` (obligatorio cuando `sender_type = 'BUYER'`) |
+| `supplier_user_id` | UUID | SÍ | `NULL` | FK → `supplier_portal_users(id)` (obligatorio cuando `sender_type = 'SUPPLIER'`) |
 | `message` | TEXT | NO | – | Contenido del mensaje |
 | `is_read` | BOOLEAN | NO | `false` | Leído/No leído |
-| `created_at` | TIMESTAMPTZ | NO | – | Fecha del mensaje |
+| `created_at` | TIMESTAMPTZ | NO | `CURRENT_TIMESTAMP` | Fecha del mensaje |
 
 ---
 
@@ -486,21 +539,23 @@ Se extenderán con un campo `company_id` para aislar permisos por empresa (multi
 - `companies` → `branches` (1:N)
 - `companies` → `users` (1:N)
 - `companies` → `products` (1:N)
+- `companies` ↔ `suppliers` (Puente B2B vía `suppliers.linked_company_id`)
 - `products` → `stock_movements` (1:N)
 - `suppliers` → `purchase_orders` (1:N)
 - `customers` → `sales_invoices` (1:N)
+- `sales_invoices` → `sales_invoices` (1:N recursiva vía `parent_invoice_id` para Notas de Crédito/Débito)
 - `sales_invoices` → `sales_invoice_items` (1:N)
+- `sales_invoices` → `sales_invoice_payments` (1:N para pagos mixtos e IGTF)
 - `accounting_entries` → `accounting_entry_lines` (1:N)
-- `audit_trail` → `users` (N:1, opcional)
+- `audit_trail` → `users` / `supplier_portal_users` (N:1, inmutable *append-only*)
 - `purchase_orders` → `b2b_quotes` (1:1)
-- `purchase_orders` → `b2b_messages` (1:N)
+- `purchase_orders` → `b2b_messages` (1:N, con claves foráneas explícitas `buyer_user_id` y `supplier_user_id`)
 
 ---
 
 ## 📝 Notas Adicionales
 
-- **Multitenencia:** Todas las tablas incluyen `company_id` para aislar datos por empresa.
-- **Auditoría:** Los campos `created_by`, `updated_by` se llenan automáticamente con el ID del usuario autenticado (usando middleware o Observers en Laravel).
-- **Cumplimiento SENIAT:** Las tablas `sales_invoices` y `purchase_invoices` almacenan todos los campos requeridos por la facturación electrónica.
-- **Índices recomendados:** Crear índices en `rif`, `code`, `invoice_number`, `document_id`, y `created_at` para mejorar el rendimiento en búsquedas y reportes.
-- **Módulo B2B:** El sistema permite a los proveedores ingresar a un portal separado (con autenticación propia) para gestionar cotizaciones y mensajes relacionados con las órdenes de compra.
+- **Multitenencia:** Todas las tablas operativas incluyen `company_id` para aislar datos por empresa (complementado con Row-Level Security en PostgreSQL 16+).
+- **Auditoría Inmutable:** Los campos `created_by` y `updated_by` se llenan automáticamente con el ID del usuario autenticado. La tabla `audit_trail` es estrictamente *append-only* (sin `updated_by`, `updated_at` ni `deleted_at`) para garantizar integridad forense.
+- **Cumplimiento SENIAT e Idempotencia Offline:** Las tablas `sales_invoices`, `sales_invoice_payments` y `purchase_invoices` soportan operación bimoneda (`VES`/`USD`/`EUR` tasa BCV), cálculo desglosado de exentos, alícuotas de IVA (`16%`, `8%`, `15%`), percepción de IGTF (`3%`), notas de crédito/débito referenciadas (`parent_invoice_id`) y deduplicación de transacciones POS offline mediante `client_uuid`.
+- **Integridad Referencial B2B:** En `b2b_messages`, se recomienda acompañar las claves foráneas anulables (`buyer_user_id` y `supplier_user_id`) con una restricción `CHECK` a nivel de tabla para garantizar que exactamente uno de los dos campos esté poblado en coherencia con `sender_type`[cite: 1].
