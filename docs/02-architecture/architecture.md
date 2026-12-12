@@ -14,7 +14,7 @@
 
 Praxis ERP/CRM opera bajo un modelo **SaaS multi-tenant en la nube** con una capa de resiliencia para el contexto venezolano (cortes de internet, fluctuaciones eléctricas y disponibilidad intermitente). El núcleo de negocio, la fiscalización oficial y la contabilidad viven en la nube; la aplicación de página única (SPA) conserva una copia operativa mínima en el navegador para permitir ventas y consultas básicas cuando no hay conexión 
 
-![Diagrama de Arquitectura Praxis ERP/CRM](assets/praxis_architecture.png)
+![Diagrama de Arquitectura Praxis ERP/CRM](../assets/praxis_architecture.png)
 
 **Servicios principales en Docker Compose:**
 
@@ -277,8 +277,8 @@ La selección se realiza por configuración del tenant(`fiscal.provider`), sin c
 
 ## 5.3 Ciclo de vida de una factura
 
-![Diagrama del ciclo de vida de una factura](assets/invoice_life_cycle.png)
-![Diagrama del ciclo de vida de una factura](assets/invoice_life_cycle2.png)
+![Diagrama del ciclo de vida de una factura](../assets/invoice_life_cycle.png)
+![Diagrama del ciclo de vida de una factura](../assets/invoice_life_cycle2.png)
 
 **Desglose fiscal obligatorio:** Monto Exento, Base Imponible, IVA 8% reducida / 15% adicional e IGTF (3% para pagos en divisas). Los campos oficiales se almacenan de forma inmutable; cualquier corrección se gestiona mediante nota de crédito/débito y auditoría
 
@@ -358,5 +358,5 @@ Rate limiting en login y endpoints críticos.
 
 - Retención mínima: **10 años**, conforme al Código de Comercio y el COT.
 
-![Diagrama de secuencia](assets/sequenceDiagram.png)
+![Diagrama de secuencia](../assets/sequenceDiagram.png)
 
