@@ -13,6 +13,9 @@
 
 ---
 
+> [!IMPORTANT]
+> **Estado del proyecto: fase de diseño.** Este repositorio contiene la documentación, los textos legales y la configuración inicial de Docker. El código de la aplicación aún no está incluido; las funciones descritas son las previstas.
+
 ## 📖 Descripción
 
 **Praxis ERP/CRM** es una plataforma **SaaS B2B Multi-Tenant con arquitectura Offline-First**, diseñada para el entorno comercial y tributario de Venezuela (SENIAT).
@@ -87,9 +90,12 @@ Al registrarse, la empresa elige su rubro y Praxis adapta automáticamente regla
 
 ## ⚙️ Instalación Rápida (Docker)
 
+> [!WARNING]
+> Estos pasos describen la instalación prevista y **todavía no funcionan**: faltan el código en `src/` y el archivo `.env.example`.
+
 ```bash
 # 1. Clonar el repositorio
-git clone https://github.com
+git clone https://github.com/Alepro418/Praxis.git
 cd Praxis
 
 # 2. Copiar el archivo de variables de entorno
@@ -138,14 +144,14 @@ La documentación completa de la arquitectura, los requisitos y las decisiones d
 
 | Área | Documento |
 | :--- | :--- |
-| **Requisitos** | [Requisitos Funcionales](./docs/01-requeriments/functional-requirements.md) |
-| | [Requisitos No Funcionales](./docs/01-requeriments/non-functional-requirements.md) |
+| **Requisitos** | [Requisitos Funcionales](./docs/01-requirements/functional-requirements.md) |
+| | [Requisitos No Funcionales](./docs/01-requirements/non-functional-requirements.md) |
 | **Arquitectura** | [Arquitectura del Sistema](./docs/02-architecture/architecture.md) |
 | **Base de Datos** | [Diccionario de Datos](./docs/03-database/data-dictionary.md) |
-| **API** | [Contratos de API](./docs/04-api-contracts/api-contracts.md) |
-| **Seguridad y Cumplimiento** | [Plan de Seguridad y Cumplimiento SENIAT](./docs/05-security-complience/security-compliance-plan.md) |
-| **Decisiones de Arquitectura** | [ADR-001: Stack Tecnológico](./docs/06-decisions/ADR-001-tech-stack.md) |
-| | [ADR-002: Modelo de Licencia](./docs/06-decisions/ADR-002-license-model.md) |
+| **API** | [Contratos de API](./docs/04-api-contracts/api-endpoints.md) |
+| **Seguridad y Cumplimiento** | [Plan de Seguridad y Cumplimiento SENIAT](./docs/05-security-compliance/security-compliance-plan.md) |
+| **Decisiones de Arquitectura** | [ADR-001: Stack Tecnológico](./docs/06-decisions/adr-001-use-laravel-react.md) |
+| | [ADR-002: Modelo de Licencia](./docs/06-decisions/adr-002-license-model.md) |
 | **Gestión del Proyecto** | [Hoja de Ruta (Roadmap)](./docs/07-project-management/roadmap.md) |
 | | [Glosario de Términos](./docs/07-project-management/glossary.md) |
 | **Diseño** | [Guía de Estilo UI/UX](./docs/08-ui-ux/ui-ux-guide.md) |
