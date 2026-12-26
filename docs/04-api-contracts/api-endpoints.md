@@ -2,10 +2,20 @@
 
 **Versión:** 2.1
 **Fecha:** 2026-12-09
-**Base URL:** `htpps://praxis-erp.com`
+**Base URL:** `https://praxis-erp.com`
 **Prefijo API:** `/api/v1`
-**Autenticación:** Laravel Sanctum (Access Tokens de 15 - 30 min + Refresh Tokens rotativos / cookies `HttpOnly + SameSite=Strict`)
+**Autenticación:** Laravel Sanctum (Access Tokens de 15 - 30 min + Refresh Tokens rotativos / cookies `HttpOnly + Secure + SameSite=Strict`; `Secure` obligatorio en producción)
 **Formato:** `application/json`
+**Especificación:** OpenAPI 3.1 (JSON Schema 2020-12)
+
+## Changelog
+
+**2026-12-26** (la versión del contrato se mantiene en 2.1)
+
+- Corregidos JSON inválidos, rutas (`/pos/sync`, `/inventory/products/{id}`), URL base, rótulo de `2fa/enable`, autenticación de `/supplier/login` y errores tipográficos.
+- `rates_to_ves` pasa a `rate_to_ves`, como en el diccionario de datos.
+- Declarados OpenAPI 3.1, cookie `Secure`, alícuotas de IVA y enums `actor_type` y `sender_type`.
+- Puntos sin resolver: ver [open-questions.md](../01-requirements/open-questions.md).
 
 ## 1. Convenciones y Cabeceras Estandar
 
@@ -15,9 +25,9 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 | :--- | :--- | :--- | :--- | 
 | `Authorization` | Si | `Bearer <access_token>` | Token de acceso emitido por Laravel Sanctum | 
 | `X-Tenant-ID` | si | `<company_uuid>` | UUID de la empresa activa (aislamiento multi-tenant y RLS) | 
-| `Accept` | si | `application/json` | Fuerza repuesta estructurada en formato | 
+| `Accept` | si | `application/json` | Fuerza respuesta estructurada en formato JSON | 
 | `Content-Type` | Condicional | `application/json` | Requerido en peticiones `POST`, `PUT` y `PATCH` | 
-| `Idempotency-key` | Condicional | `<client_uuid>` | UUID v4 generado en cliente para deduplicación idempotente en ventes POS offline y operaciociones críticas | 
+| `Idempotency-key` | Condicional | `<client_uuid>` | UUID v4 generado en cliente para deduplicación idempotente en ventas POS offline y operaciones críticas | 
 | `X-Request-ID` | Opcional | `<uuid>` | Identificador de correlación para trazabilidad en logs y `audit_trail` |
 
 **Formato de fechas:** ISO 8601 (`YYYY-MM-DDTHH:mm:ssZ`).
@@ -25,11 +35,17 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 **Cantidades:** `DECIMAL (15, 4)` serializadas como string (ej. `"1.5000"`).
 **Moneda:** Todo documento fiscal y de inventario incluye `currency_code (VES, USD, EUR)` y `exchange_rate (DECIMAL 15, 4)` cuando aplique. 
 
+**Enumeraciones y alícuotas** (según el diccionario de datos):
+
+- `actor_type`: `USER`, `SUPPLIER_USER`, `SYSTEM`.
+- `sender_type`: `BUYER`, `SUPPLIER`.
+- `iva_rate`: `"16.00"`, `"8.00"`, `"15.00"`.
+
 ## 2. Módulo de Autenticación (`/auth`)
 
 | Método | Endpoint | Descripción | Autenticación | 
 | :--- | :--- | :--- | :--- | 
-| `POST` | `/auth/login` | Inicio de sesión (devuelve Acess Token + Refresh Token rotativo) | No | 
+| `POST` | `/auth/login` | Inicio de sesión (devuelve Access Token + Refresh Token rotativo) | No | 
 | `POST` | `/auth/refresh` | Rotación de Refresh token y emisión de nuevo par de tokens | Refresh Token |
 | `POST` | `/auth/logout` | Revocación de Access Token y Refresh Token activos | si |
 | `GET` | `/auth/me` | Datos del usuario autenticado, empresa activa y permisos RBAC | si |
@@ -83,7 +99,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 }
 ```
 
-**Request `200 OK`:**
+**Response `200 OK`:**
 
 ```json
 {
@@ -121,7 +137,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 }
 ```
 
-`POST /auth/2fa/verify`
+`POST /auth/2fa/enable`
 
 **Response `200 OK`:**
 
@@ -147,14 +163,14 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 { "verified": true }
 ```
 
-## 3. Módulo Empresa Onboarding Multisectorial y Tasas BCV (`/company` y `/exchange-rates`)
+## 3. Módulo Empresa, Onboarding Multisectorial y Tasas BCV (`/company` y `/exchange-rates`)
 
 | Método | Endpoint | Descripción | Autenticación | 
 | :--- | :--- | :--- | :--- | 
 | `GET` | `/company` | Datos de la empresa activa | Si | 
-| `POST` | `/company/onboarding/sector` | Congurar rubro y `sector_schema` (JSONB) | Si (admin) |
+| `POST` | `/company/onboarding/sector` | Configurar rubro y `sector_schema` (JSONB) | Si (admin) |
 | `GET` | `/company/sector-schema` | Devolver esquema dinámico para React | si |
-| `GET` | `/exchange-rates/latest` | Tasas oficiales BCV vigentes (USB, EUR) | Si |
+| `GET` | `/exchange-rates/latest` | Tasas oficiales BCV vigentes (USD, EUR) | Si |
 
 `POST /company/onboarding/sector`
 
@@ -178,10 +194,10 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 
 ```json 
 {
-  "company_id": "9b1deb4b-3b7b-4bad-9bdd-2b0d7b3dcb6d",
+  "company_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
   "industry_sector": "PHARMACY",
   "fiscal_provider": "DIGITAL_PRINTER",
-  "roles_created": ["Admin", "Gerente", "Almacinista", "Vendedor"],
+  "roles_created": ["Admin", "Gerente", "Almacenista", "Vendedor"],
   "sector_schema_version": 1
 }
 ```
@@ -196,7 +212,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
   "schema": {
     "attributes": [
       { "key": "lote", "type": "string", "required": true, "indexed": true },
-      { "key": "vencimiento", "type": "date", "required": true, "indexed": true }
+      { "key": "vencimiento", "type": "date", "required": true, "indexed": true },
       { "key": "principio_activo", "type": "string", "required": false }
     ]
   }
@@ -212,8 +228,8 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
   "effective_date": "2026-12-09",
   "source": "BCV",
   "rates": [
-    { "currency_code": "USD", "rates_to_ves": "36.5000", },
-    { "currency_code": "EUR", "rates_to_ves": "39.8200" }
+    { "currency_code": "USD", "rate_to_ves": "36.5000" },
+    { "currency_code": "EUR", "rate_to_ves": "39.8200" }
   ]
 }
 ```
@@ -225,8 +241,8 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 | `GET` | `/inventory/products` | listado de productos (filtros paginación) | Sí | 
 | `POST` | `/inventory/products` | Crear producto | Sí |
 | `GET` | `/inventory/products/{id}` | Detalle de producto | Sí |
-| `PUT` | `/inventory/product/{id}` | Actualizar producto | Sí |
-| `POST` | `/inventory/stock-movements` | Registrar moviento de stock | Sí |
+| `PUT` | `/inventory/products/{id}` | Actualizar producto | Sí |
+| `POST` | `/inventory/stock-movements` | Registrar movimiento de stock | Sí |
 | `GET` | `/inventory/stock-movements` | Consultar movimientos | Sí |
 
 `POST /inventory/products`
@@ -326,7 +342,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 | `POST` | `/sales/invoices/{id}/credit-note` | Emitir Nota de Crédito | Sí |
 | `POST` | `/sales/invoices/{id}/debit-note` | Emitir Nota de Débito | Sí |
 | `POST` | `/sales/invoices/{id}/retry-fiscalization` | Reintentar fiscalización pendiente | Sí |
-| `POST` | `/post/sync` | Sincronización por lote de ventas offline (deduplicación por `client_uuid`) | Sí |
+| `POST` | `/pos/sync` | Sincronización por lote de ventas offline (deduplicación por `client_uuid`) | Sí |
 
 `POST /sales/invoices`
 
@@ -464,7 +480,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 }
 ```
 
-**Response `201 Created`:
+**Response `201 Created`:**
 
 ```json
 {
@@ -667,7 +683,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 { "reason": "Precios por encima del presupuesto asignado." }
 ```
 
-**esponse 200 OK:**
+**Response `200 OK`:**
 
 ```json
 {
@@ -703,7 +719,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 
 | Método | Endpoint | Descripción | Autenticación | 
 | :--- | :--- | :--- | :--- | 
-| `POST` | `/supplier/login` | Login del proveedor (guard independiente) | Sí | 
+| `POST` | `/supplier/login` | Login del proveedor (guard independiente) | No | 
 | `POST` | `/supplier/refresh` | Rotación de Refresh Token del proveedor | Sí |
 | `GET` | `/supplier/orders` | Órdenes asignadas al proveedor | Sí |
 | `POST` | `/supplier/orders/{id}/quote` | Crear/actualizar cotización | Sí |
@@ -827,13 +843,13 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 
 `GET /fiscal/retentions/txt`
 
-**uery params:** `period_year=2026&period_month=12&period_quincena=1&tax_type=IVA`
+**Query params:** `period_year=2026&period_month=12&period_quincena=1&tax_type=IVA`
 
 **Response:** `200 OK` (`application/octet-stream`)
 
 ```txt
 20261200000001J-12345678-9J-98765432-100000001234500000000160000000192.00
-20261200000002J-12345678-9J-11223344-500000000678900000000160000000108.62`
+20261200000002J-12345678-9J-11223344-500000000678900000000160000000108.62
 ```
 
 > El formato sigue la especificación oficial del SENIAT para declaraciones quincenales de retenciones de Contribuyentes Especiales.
@@ -857,7 +873,7 @@ Todas las peticiones autenticadas deben incluir las siguientes cabeceras HTTP:
 }
 ```
 
-**esponse `200 OK`:**
+**Response `200 OK`:**
 
 ```json
 { "received": true }
@@ -884,8 +900,8 @@ Todas las respuestas de error siguen el siguiente formato:
 
 | Código HTTP | `code` | Cuándo se produce | 
 | :--- | :--- | :--- | 
-| `400 Bad RequestT` | `BAD_REQUESTs` | Payload malformado o parámetros inválidos. | 
-| `401 UnauthorizedT` | `UNAUTHENTICATED` | Token ausente, expirado o inválido. |
+| `400 Bad Request` | `BAD_REQUEST` | Payload malformado o parámetros inválidos. | 
+| `401 Unauthorized` | `UNAUTHENTICATED` | Token ausente, expirado o inválido. |
 | `401 Unauthorized` | `REFRESH_TOKEN_REUSED` | Reutilización de Refresh Token rotado (se revoca la familia). |
 | `403 Forbidden` | `FORBIDDEN` | El usuario no posee el permiso RBAC requerido. |
 | `403 Forbidden` | `TENANT_MISMATCH` | El `X-Tenant-ID` no coincide con la empresa del token. |
